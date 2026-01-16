@@ -6,7 +6,7 @@ January 2026
 
 > **Note:**  
 > This document is mainly for agents and LLMs to follow when maintaining,  
-> generating, or refactoring React and Next.js codebases at Vercel. Humans  
+> generating, or refactoring React codebases at Vercel. Humans  
 > may also find it useful, but guidance here is optimized for automation  
 > and consistency by AI-assisted workflows.
 
@@ -14,7 +14,7 @@ January 2026
 
 ## Abstract
 
-Comprehensive performance optimization guide for React and Next.js applications, designed for AI agents and LLMs. Contains 40+ rules across 8 categories, prioritized by impact from critical (eliminating waterfalls, reducing bundle size) to incremental (advanced patterns). Each rule includes detailed explanations, real-world examples comparing incorrect vs. correct implementations, and specific impact metrics to guide automated refactoring and code generation.
+Comprehensive performance optimization guide for React applications, designed for AI agents and LLMs. Contains 40+ rules across 8 categories, prioritized by impact from critical (eliminating waterfalls, reducing bundle size) to incremental (advanced patterns). Each rule includes detailed explanations, real-world examples comparing incorrect vs. correct implementations, and specific impact metrics to guide automated refactoring and code generation.
 
 ---
 
@@ -37,7 +37,7 @@ Comprehensive performance optimization guide for React and Next.js applications,
    - 3.2 [Minimize Serialization at RSC Boundaries](#32-minimize-serialization-at-rsc-boundaries)
    - 3.3 [Parallel Data Fetching with Component Composition](#33-parallel-data-fetching-with-component-composition)
    - 3.4 [Per-Request Deduplication with React.cache()](#34-per-request-deduplication-with-reactcache)
-   - 3.5 [Use after() for Non-Blocking Operations](#35-use-after-for-non-blocking-operations)
+   - 3.5 [Use Non-Blocking Operations for Side Effects](#35-use-non-blocking-operations-for-side-effects)
 4. [Client-Side Data Fetching](#4-client-side-data-fetching) — **MEDIUM-HIGH**
    - 4.1 [Deduplicate Global Event Listeners](#41-deduplicate-global-event-listeners)
    - 4.2 [Use SWR for Automatic Deduplication](#42-use-swr-for-automatic-deduplication)
@@ -388,14 +388,16 @@ import TextField from '@mui/material/TextField'
 // Loads only what you use
 ```
 
-**Alternative: Next.js 13.5+**
+**Alternative: Vite with vite-plugin-optimize-barrel-imports**
 
 ```js
-// next.config.js - use optimizePackageImports
-module.exports = {
-  experimental: {
-    optimizePackageImports: ['lucide-react', '@mui/material']
-  }
+// vite.config.js
+import { optimizeBarrelImports } from 'vite-plugin-optimize-barrel-imports'
+
+export default {
+  plugins: [
+    optimizeBarrelImports(['lucide-react', '@mui/material'])
+  ]
 }
 
 // Then you can keep the ergonomic barrel imports:
@@ -406,8 +408,6 @@ import { Check, X, Menu } from 'lucide-react'
 Direct imports provide 15-70% faster dev boot, 28% faster builds, 40% faster cold starts, and significantly faster HMR.
 
 Libraries commonly affected: `lucide-react`, `@mui/material`, `@mui/icons-material`, `@tabler/icons-react`, `react-icons`, `@headlessui/react`, `@radix-ui/react-*`, `lodash`, `ramda`, `date-fns`, `rxjs`, `react-use`.
-
-Reference: [https://vercel.com/blog/how-we-optimized-package-imports-in-next-js](https://vercel.com/blog/how-we-optimized-package-imports-in-next-js)
 
 ### 2.2 Conditional Module Loading
 
@@ -447,45 +447,69 @@ Analytics, logging, and error tracking don't block user interaction. Load them a
 ```tsx
 import { Analytics } from '@vercel/analytics/react'
 
-export default function RootLayout({ children }) {
+export default function App({ children }) {
   return (
-    <html>
-      <body>
-        {children}
-        <Analytics />
-      </body>
-    </html>
+    <div>
+      {children}
+      <Analytics />
+    </div>
   )
 }
 ```
 
-**Correct: loads after hydration**
+**Correct: loads after hydration with useEffect**
 
 ```tsx
-import dynamic from 'next/dynamic'
+import { useEffect, useState, lazy, Suspense } from 'react'
 
-const Analytics = dynamic(
-  () => import('@vercel/analytics/react').then(m => m.Analytics),
-  { ssr: false }
+const Analytics = lazy(() =>
+  import('@vercel/analytics/react').then(m => ({ default: m.Analytics }))
 )
 
-export default function RootLayout({ children }) {
+export default function App({ children }) {
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
   return (
-    <html>
-      <body>
-        {children}
-        <Analytics />
-      </body>
-    </html>
+    <div>
+      {children}
+      {mounted && (
+        <Suspense fallback={null}>
+          <Analytics />
+        </Suspense>
+      )}
+    </div>
   )
 }
 ```
+
+**Alternative: simple deferred loading**
+
+```tsx
+import { useEffect } from 'react'
+
+export default function App({ children }) {
+  useEffect(() => {
+    // Load analytics after initial render
+    import('@vercel/analytics/react').then(({ Analytics }) => {
+      // Initialize analytics
+    })
+  }, [])
+
+  return <div>{children}</div>
+}
+```
+
+This ensures the main bundle stays small and analytics loads without blocking the initial render.
 
 ### 2.4 Dynamic Imports for Heavy Components
 
 **Impact: CRITICAL (directly affects TTI and LCP)**
 
-Use `next/dynamic` to lazy-load large components not needed on initial render.
+Use `React.lazy()` to lazy-load large components not needed on initial render.
 
 **Incorrect: Monaco bundles with main chunk ~300KB**
 
@@ -500,17 +524,38 @@ function CodePanel({ code }: { code: string }) {
 **Correct: Monaco loads on demand**
 
 ```tsx
-import dynamic from 'next/dynamic'
+import { lazy, Suspense } from 'react'
 
-const MonacoEditor = dynamic(
-  () => import('./monaco-editor').then(m => m.MonacoEditor),
-  { ssr: false }
+const MonacoEditor = lazy(() =>
+  import('./monaco-editor').then(m => ({ default: m.MonacoEditor }))
 )
 
 function CodePanel({ code }: { code: string }) {
-  return <MonacoEditor value={code} />
+  return (
+    <Suspense fallback={<div>Loading editor...</div>}>
+      <MonacoEditor value={code} />
+    </Suspense>
+  )
 }
 ```
+
+**Alternative: with loading state**
+
+```tsx
+import { lazy, Suspense } from 'react'
+
+const MonacoEditor = lazy(() => import('./monaco-editor'))
+
+function CodePanel({ code }: { code: string }) {
+  return (
+    <Suspense fallback={<EditorSkeleton />}>
+      <MonacoEditor value={code} />
+    </Suspense>
+  )
+}
+```
+
+React.lazy() enables code-splitting, loading the component only when it's rendered for the first time.
 
 ### 2.5 Preload Based on User Intent
 
@@ -734,59 +779,83 @@ export const getCurrentUser = cache(async () => {
 
 Within a single request, multiple calls to `getCurrentUser()` execute the query only once.
 
-### 3.5 Use after() for Non-Blocking Operations
+### 3.5 Use Non-Blocking Operations for Side Effects
 
 **Impact: MEDIUM (faster response times)**
 
-Use Next.js's `after()` to schedule work that should execute after a response is sent. This prevents logging, analytics, and other side effects from blocking the response.
+Schedule work that should execute after a response is sent. This prevents logging, analytics, and other side effects from blocking the response.
 
 **Incorrect: blocks response**
 
 ```tsx
-import { logUserAction } from '@/app/utils'
+// Express example
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
 
-export async function POST(request: Request) {
-  // Perform mutation
-  await updateDatabase(request)
-  
   // Logging blocks the response
-  const userAgent = request.headers.get('user-agent') || 'unknown'
+  const userAgent = req.headers['user-agent'] || 'unknown'
   await logUserAction({ userAgent })
-  
-  return new Response(JSON.stringify({ status: 'success' }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' }
-  })
-}
+
+  res.json({ status: 'success' })
+})
 ```
 
-**Correct: non-blocking**
+**Correct: using on-finished package - recommended**
 
 ```tsx
-import { after } from 'next/server'
-import { headers, cookies } from 'next/headers'
-import { logUserAction } from '@/app/utils'
+import onFinished from 'on-finished'
 
-export async function POST(request: Request) {
-  // Perform mutation
-  await updateDatabase(request)
-  
-  // Log after response is sent
-  after(async () => {
-    const userAgent = (await headers()).get('user-agent') || 'unknown'
-    const sessionCookie = (await cookies()).get('session-id')?.value || 'anonymous'
-    
-    logUserAction({ sessionCookie, userAgent })
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
+
+  // Run after response is fully sent (handles errors and client disconnects)
+  onFinished(res, (err) => {
+    if (err) return // Client disconnected or error occurred
+
+    const userAgent = req.headers['user-agent'] || 'unknown'
+    logUserAction({ userAgent, status: res.statusCode })
   })
-  
-  return new Response(JSON.stringify({ status: 'success' }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' }
-  })
-}
+
+  res.json({ status: 'success' })
+})
 ```
 
-The response is sent immediately while logging happens in the background.
+**Alternative: simple cases with res.on**
+
+```tsx
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
+
+  // Listen to both 'finish' and 'close' events
+  const afterResponse = () => {
+    res.removeListener('finish', afterResponse)
+    res.removeListener('close', afterResponse)
+    logUserAction({ userAgent: req.headers['user-agent'] })
+  }
+
+  res.on('finish', afterResponse)
+  res.on('close', afterResponse)
+
+  res.json({ status: 'success' })
+})
+```
+
+**Alternative: setImmediate for deferred work**
+
+```tsx
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
+
+  res.json({ status: 'success' })
+
+  // Defer to next event loop tick (runs after response starts sending)
+  setImmediate(async () => {
+    await logUserAction({ userAgent: req.headers['user-agent'] })
+  })
+})
+```
+
+The response is sent immediately while background work happens asynchronously.
 
 **Common use cases:**
 
@@ -798,15 +867,19 @@ The response is sent immediately while logging happens in the background.
 
 - Cache invalidation
 
-- Cleanup tasks
+- Cleanup tasks (closing files, releasing connections)
 
 **Important notes:**
 
-- `after()` runs even if the response fails or redirects
+- Use `on-finished` package for production - handles edge cases like client disconnects
 
-- Works in Server Actions, Route Handlers, and Server Components
+- `setImmediate()` is recommended over `process.nextTick()` (easier to reason about)
 
-Reference: [https://nextjs.org/docs/app/api-reference/functions/after](https://nextjs.org/docs/app/api-reference/functions/after)
+- For heavy CPU work, use Worker Threads or job queues (like Bull/BullMQ)
+
+- Check `res.headersSent` in error handlers since response may already be committed
+
+Reference: [https://github.com/jshttp/on-finished](https://github.com/jshttp/on-finished), [https://nodejs.org/en/docs/guides/event-loop-timers-and-nexttick](https://nodejs.org/en/docs/guides/event-loop-timers-and-nexttick)
 
 ---
 
@@ -2241,9 +2314,7 @@ function SearchInput({ onSearch }: { onSearch: (q: string) => void }) {
 ## References
 
 1. [https://react.dev](https://react.dev)
-2. [https://nextjs.org](https://nextjs.org)
-3. [https://swr.vercel.app](https://swr.vercel.app)
-4. [https://github.com/shuding/better-all](https://github.com/shuding/better-all)
-5. [https://github.com/isaacs/node-lru-cache](https://github.com/isaacs/node-lru-cache)
-6. [https://vercel.com/blog/how-we-optimized-package-imports-in-next-js](https://vercel.com/blog/how-we-optimized-package-imports-in-next-js)
-7. [https://vercel.com/blog/how-we-made-the-vercel-dashboard-twice-as-fast](https://vercel.com/blog/how-we-made-the-vercel-dashboard-twice-as-fast)
+2. [https://swr.vercel.app](https://swr.vercel.app)
+3. [https://github.com/shuding/better-all](https://github.com/shuding/better-all)
+4. [https://github.com/isaacs/node-lru-cache](https://github.com/isaacs/node-lru-cache)
+5. [https://vercel.com/blog/how-we-made-the-vercel-dashboard-twice-as-fast](https://vercel.com/blog/how-we-made-the-vercel-dashboard-twice-as-fast)

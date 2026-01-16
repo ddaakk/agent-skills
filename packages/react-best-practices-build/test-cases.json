@@ -131,7 +131,7 @@
     "ruleId": "",
     "ruleTitle": "Defer Non-Critical Third-Party Libraries",
     "type": "bad",
-    "code": "import { Analytics } from '@vercel/analytics/react'\n\nexport default function RootLayout({ children }) {\n  return (\n    <html>\n      <body>\n        {children}\n        <Analytics />\n      </body>\n    </html>\n  )\n}",
+    "code": "import { Analytics } from '@vercel/analytics/react'\n\nexport default function App({ children }) {\n  return (\n    <div>\n      {children}\n      <Analytics />\n    </div>\n  )\n}",
     "language": "tsx",
     "description": "blocks initial bundle"
   },
@@ -139,9 +139,9 @@
     "ruleId": "",
     "ruleTitle": "Defer Non-Critical Third-Party Libraries",
     "type": "good",
-    "code": "import dynamic from 'next/dynamic'\n\nconst Analytics = dynamic(\n  () => import('@vercel/analytics/react').then(m => m.Analytics),\n  { ssr: false }\n)\n\nexport default function RootLayout({ children }) {\n  return (\n    <html>\n      <body>\n        {children}\n        <Analytics />\n      </body>\n    </html>\n  )\n}",
+    "code": "import { useEffect, useState, lazy, Suspense } from 'react'\n\nconst Analytics = lazy(() =>\n  import('@vercel/analytics/react').then(m => ({ default: m.Analytics }))\n)\n\nexport default function App({ children }) {\n  const [mounted, setMounted] = useState(false)\n\n  useEffect(() => {\n    setMounted(true)\n  }, [])\n\n  return (\n    <div>\n      {children}\n      {mounted && (\n        <Suspense fallback={null}>\n          <Analytics />\n        </Suspense>\n      )}\n    </div>\n  )\n}",
     "language": "tsx",
-    "description": "loads after hydration"
+    "description": "loads after hydration with useEffect"
   },
   {
     "ruleId": "",
@@ -155,7 +155,7 @@
     "ruleId": "",
     "ruleTitle": "Dynamic Imports for Heavy Components",
     "type": "good",
-    "code": "import dynamic from 'next/dynamic'\n\nconst MonacoEditor = dynamic(\n  () => import('./monaco-editor').then(m => m.MonacoEditor),\n  { ssr: false }\n)\n\nfunction CodePanel({ code }: { code: string }) {\n  return <MonacoEditor value={code} />\n}",
+    "code": "import { lazy, Suspense } from 'react'\n\nconst MonacoEditor = lazy(() =>\n  import('./monaco-editor').then(m => ({ default: m.MonacoEditor }))\n)\n\nfunction CodePanel({ code }: { code: string }) {\n  return (\n    <Suspense fallback={<div>Loading editor...</div>}>\n      <MonacoEditor value={code} />\n    </Suspense>\n  )\n}",
     "language": "tsx",
     "description": "Monaco loads on demand"
   },
@@ -601,19 +601,19 @@
   },
   {
     "ruleId": "",
-    "ruleTitle": "Use after() for Non-Blocking Operations",
+    "ruleTitle": "Use Non-Blocking Operations for Side Effects",
     "type": "bad",
-    "code": "import { logUserAction } from '@/app/utils'\n\nexport async function POST(request: Request) {\n  // Perform mutation\n  await updateDatabase(request)\n  \n  // Logging blocks the response\n  const userAgent = request.headers.get('user-agent') || 'unknown'\n  await logUserAction({ userAgent })\n  \n  return new Response(JSON.stringify({ status: 'success' }), {\n    status: 200,\n    headers: { 'Content-Type': 'application/json' }\n  })\n}",
+    "code": "// Express example\napp.post('/api/action', async (req, res) => {\n  await updateDatabase(req.body)\n\n  // Logging blocks the response\n  const userAgent = req.headers['user-agent'] || 'unknown'\n  await logUserAction({ userAgent })\n\n  res.json({ status: 'success' })\n})",
     "language": "tsx",
     "description": "blocks response"
   },
   {
     "ruleId": "",
-    "ruleTitle": "Use after() for Non-Blocking Operations",
+    "ruleTitle": "Use Non-Blocking Operations for Side Effects",
     "type": "good",
-    "code": "import { after } from 'next/server'\nimport { headers, cookies } from 'next/headers'\nimport { logUserAction } from '@/app/utils'\n\nexport async function POST(request: Request) {\n  // Perform mutation\n  await updateDatabase(request)\n  \n  // Log after response is sent\n  after(async () => {\n    const userAgent = (await headers()).get('user-agent') || 'unknown'\n    const sessionCookie = (await cookies()).get('session-id')?.value || 'anonymous'\n    \n    logUserAction({ sessionCookie, userAgent })\n  })\n  \n  return new Response(JSON.stringify({ status: 'success' }), {\n    status: 200,\n    headers: { 'Content-Type': 'application/json' }\n  })\n}",
+    "code": "import onFinished from 'on-finished'\n\napp.post('/api/action', async (req, res) => {\n  await updateDatabase(req.body)\n\n  // Run after response is fully sent (handles errors and client disconnects)\n  onFinished(res, (err) => {\n    if (err) return // Client disconnected or error occurred\n\n    const userAgent = req.headers['user-agent'] || 'unknown'\n    logUserAction({ userAgent, status: res.statusCode })\n  })\n\n  res.json({ status: 'success' })\n})",
     "language": "tsx",
-    "description": "non-blocking"
+    "description": "using on-finished package - recommended"
   },
   {
     "ruleId": "",

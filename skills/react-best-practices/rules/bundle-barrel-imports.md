@@ -37,14 +37,16 @@ import TextField from '@mui/material/TextField'
 // Loads only what you use
 ```
 
-**Alternative (Next.js 13.5+):**
+**Alternative (Vite with vite-plugin-optimize-barrel-imports):**
 
 ```js
-// next.config.js - use optimizePackageImports
-module.exports = {
-  experimental: {
-    optimizePackageImports: ['lucide-react', '@mui/material']
-  }
+// vite.config.js
+import { optimizeBarrelImports } from 'vite-plugin-optimize-barrel-imports'
+
+export default {
+  plugins: [
+    optimizeBarrelImports(['lucide-react', '@mui/material'])
+  ]
 }
 
 // Then you can keep the ergonomic barrel imports:
@@ -55,5 +57,3 @@ import { Check, X, Menu } from 'lucide-react'
 Direct imports provide 15-70% faster dev boot, 28% faster builds, 40% faster cold starts, and significantly faster HMR.
 
 Libraries commonly affected: `lucide-react`, `@mui/material`, `@mui/icons-material`, `@tabler/icons-react`, `react-icons`, `@headlessui/react`, `@radix-ui/react-*`, `lodash`, `ramda`, `date-fns`, `rxjs`, `react-use`.
-
-Reference: [How we optimized package imports in Next.js](https://vercel.com/blog/how-we-optimized-package-imports-in-next-js)

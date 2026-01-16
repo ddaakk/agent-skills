@@ -1,61 +1,85 @@
 ---
-title: Use after() for Non-Blocking Operations
+title: Use Non-Blocking Operations for Side Effects
 impact: MEDIUM
 impactDescription: faster response times
 tags: server, async, logging, analytics, side-effects
 ---
 
-## Use after() for Non-Blocking Operations
+## Use Non-Blocking Operations for Side Effects
 
-Use Next.js's `after()` to schedule work that should execute after a response is sent. This prevents logging, analytics, and other side effects from blocking the response.
+Schedule work that should execute after a response is sent. This prevents logging, analytics, and other side effects from blocking the response.
 
 **Incorrect (blocks response):**
 
 ```tsx
-import { logUserAction } from '@/app/utils'
+// Express example
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
 
-export async function POST(request: Request) {
-  // Perform mutation
-  await updateDatabase(request)
-  
   // Logging blocks the response
-  const userAgent = request.headers.get('user-agent') || 'unknown'
+  const userAgent = req.headers['user-agent'] || 'unknown'
   await logUserAction({ userAgent })
-  
-  return new Response(JSON.stringify({ status: 'success' }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' }
-  })
-}
+
+  res.json({ status: 'success' })
+})
 ```
 
-**Correct (non-blocking):**
+**Correct (using on-finished package - recommended):**
 
 ```tsx
-import { after } from 'next/server'
-import { headers, cookies } from 'next/headers'
-import { logUserAction } from '@/app/utils'
+import onFinished from 'on-finished'
 
-export async function POST(request: Request) {
-  // Perform mutation
-  await updateDatabase(request)
-  
-  // Log after response is sent
-  after(async () => {
-    const userAgent = (await headers()).get('user-agent') || 'unknown'
-    const sessionCookie = (await cookies()).get('session-id')?.value || 'anonymous'
-    
-    logUserAction({ sessionCookie, userAgent })
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
+
+  // Run after response is fully sent (handles errors and client disconnects)
+  onFinished(res, (err) => {
+    if (err) return // Client disconnected or error occurred
+
+    const userAgent = req.headers['user-agent'] || 'unknown'
+    logUserAction({ userAgent, status: res.statusCode })
   })
-  
-  return new Response(JSON.stringify({ status: 'success' }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' }
-  })
-}
+
+  res.json({ status: 'success' })
+})
 ```
 
-The response is sent immediately while logging happens in the background.
+**Alternative (simple cases with res.on):**
+
+```tsx
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
+
+  // Listen to both 'finish' and 'close' events
+  const afterResponse = () => {
+    res.removeListener('finish', afterResponse)
+    res.removeListener('close', afterResponse)
+    logUserAction({ userAgent: req.headers['user-agent'] })
+  }
+
+  res.on('finish', afterResponse)
+  res.on('close', afterResponse)
+
+  res.json({ status: 'success' })
+})
+```
+
+**Alternative (setImmediate for deferred work):**
+
+```tsx
+app.post('/api/action', async (req, res) => {
+  await updateDatabase(req.body)
+
+  res.json({ status: 'success' })
+
+  // Defer to next event loop tick (runs after response starts sending)
+  setImmediate(async () => {
+    await logUserAction({ userAgent: req.headers['user-agent'] })
+  })
+})
+```
+
+The response is sent immediately while background work happens asynchronously.
 
 **Common use cases:**
 
@@ -63,11 +87,13 @@ The response is sent immediately while logging happens in the background.
 - Audit logging
 - Sending notifications
 - Cache invalidation
-- Cleanup tasks
+- Cleanup tasks (closing files, releasing connections)
 
 **Important notes:**
 
-- `after()` runs even if the response fails or redirects
-- Works in Server Actions, Route Handlers, and Server Components
+- Use `on-finished` package for production - handles edge cases like client disconnects
+- `setImmediate()` is recommended over `process.nextTick()` (easier to reason about)
+- For heavy CPU work, use Worker Threads or job queues (like Bull/BullMQ)
+- Check `res.headersSent` in error handlers since response may already be committed
 
-Reference: [https://nextjs.org/docs/app/api-reference/functions/after](https://nextjs.org/docs/app/api-reference/functions/after)
+Reference: [on-finished](https://github.com/jshttp/on-finished), [Node.js Event Loop](https://nodejs.org/en/docs/guides/event-loop-timers-and-nexttick)

@@ -67,7 +67,7 @@ The script also outputs JSON to stdout for programmatic use:
 
 The script auto-detects frameworks from `package.json`. Supported frameworks include:
 
-- **React**: Next.js, Gatsby, Create React App, Remix, React Router
+- **React**: Gatsby, Create React App, Remix, React Router, Vite
 - **Vue**: Nuxt, Vitepress, Vuepress, Gridsome
 - **Svelte**: SvelteKit, Svelte, Sapper
 - **Other Frontend**: Astro, Solid Start, Angular, Ember, Preact, Docusaurus

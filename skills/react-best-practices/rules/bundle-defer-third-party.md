@@ -14,36 +14,60 @@ Analytics, logging, and error tracking don't block user interaction. Load them a
 ```tsx
 import { Analytics } from '@vercel/analytics/react'
 
-export default function RootLayout({ children }) {
+export default function App({ children }) {
   return (
-    <html>
-      <body>
-        {children}
-        <Analytics />
-      </body>
-    </html>
+    <div>
+      {children}
+      <Analytics />
+    </div>
   )
 }
 ```
 
-**Correct (loads after hydration):**
+**Correct (loads after hydration with useEffect):**
 
 ```tsx
-import dynamic from 'next/dynamic'
+import { useEffect, useState, lazy, Suspense } from 'react'
 
-const Analytics = dynamic(
-  () => import('@vercel/analytics/react').then(m => m.Analytics),
-  { ssr: false }
+const Analytics = lazy(() =>
+  import('@vercel/analytics/react').then(m => ({ default: m.Analytics }))
 )
 
-export default function RootLayout({ children }) {
+export default function App({ children }) {
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
   return (
-    <html>
-      <body>
-        {children}
-        <Analytics />
-      </body>
-    </html>
+    <div>
+      {children}
+      {mounted && (
+        <Suspense fallback={null}>
+          <Analytics />
+        </Suspense>
+      )}
+    </div>
   )
 }
 ```
+
+**Alternative (simple deferred loading):**
+
+```tsx
+import { useEffect } from 'react'
+
+export default function App({ children }) {
+  useEffect(() => {
+    // Load analytics after initial render
+    import('@vercel/analytics/react').then(({ Analytics }) => {
+      // Initialize analytics
+    })
+  }, [])
+
+  return <div>{children}</div>
+}
+```
+
+This ensures the main bundle stays small and analytics loads without blocking the initial render.

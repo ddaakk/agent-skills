@@ -1,17 +1,38 @@
 # Agent Skills
 
+**English** | [한국어](README.ko.md) | [中文](README.zh.md) | [日本語](README.ja.md)
+
+---
+
 A collection of skills for AI coding agents. Skills are packaged instructions and scripts that extend agent capabilities.
 
 Skills follow the [Agent Skills](https://agentskills.io/) format.
+
+> **Note:** This repository is forked from [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) and customized for React.js-only projects.
+
+## Changes from Original
+
+This fork removes Next.js-specific content from the react-best-practices skill. If your team uses only React.js (without Next.js), having mixed framework patterns can cause AI agents to generate inconsistent code.
+
+| Original Pattern | Converted To |
+|------------------|--------------|
+| `next/dynamic` | `React.lazy()` + `Suspense` |
+| Next.js `optimizePackageImports` | Vite plugin (`vite-plugin-optimize-barrel-imports`) |
+| Next.js `after()` API | `on-finished` package / Express event patterns |
+
+**Why this matters for LLMs:**
+- Cleaner context without irrelevant framework patterns
+- More consistent code generation
+- No need for conditional "don't use Next.js" instructions
 
 ## Available Skills
 
 ### react-best-practices
 
-React and Next.js performance optimization guidelines from Vercel Engineering. Contains 40+ rules across 8 categories, prioritized by impact.
+React performance optimization guidelines from Vercel Engineering. Contains 40+ rules across 8 categories, prioritized by impact.
 
 **Use when:**
-- Writing new React components or Next.js pages
+- Writing new React components
 - Implementing data fetching (client or server-side)
 - Reviewing code for performance issues
 - Optimizing bundle size or load times
@@ -67,7 +88,7 @@ Deploy applications and websites to Vercel instantly. Designed for use with clau
 
 **How it works:**
 1. Packages your project into a tarball
-2. Detects framework (Next.js, Vite, Astro, etc.)
+2. Detects framework (Vite, Astro, etc.)
 3. Uploads to deployment service
 4. Returns preview URL and claim URL
 
@@ -82,7 +103,7 @@ Claim URL:   https://vercel.com/claim-deployment?code=...
 ## Installation
 
 ```bash
-npx add-skill vercel-labs/agent-skills
+npx add-skill ddaakk/agent-skills
 ```
 
 ## Usage
@@ -97,7 +118,7 @@ Deploy my app
 Review this React component for performance issues
 ```
 ```
-Help me optimize this Next.js page
+Help me optimize this React component
 ```
 
 ## Skill Structure

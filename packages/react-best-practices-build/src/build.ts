@@ -42,7 +42,7 @@ function generateMarkdown(
   md += `${metadata.date}\n\n`
   md += `> **Note:**  \n`
   md += `> This document is mainly for agents and LLMs to follow when maintaining,  \n`
-  md += `> generating, or refactoring React and Next.js codebases at Vercel. Humans  \n`
+  md += `> generating, or refactoring React codebases at Vercel. Humans  \n`
   md += `> may also find it useful, but guidance here is optimized for automation  \n`
   md += `> and consistency by AI-assisted workflows.\n\n`
   md += `---\n\n`
@@ -247,7 +247,7 @@ async function build() {
           year: 'numeric',
         }),
         abstract:
-          'Performance optimization guide for React and Next.js applications, ordered by impact.',
+          'Performance optimization guide for React applications, ordered by impact.',
       }
     }
 
